@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Sistema de Irrigação Inteligente</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    *{ margin:0; padding:0; box-sizing:border-box; font-family: Arial, Helvetica, sans-serif; }
+    body{ background: linear-gradient(135deg, #0f172a, #1e3a8a); min-height:100vh; display:flex; justify-content:center; align-items:center; padding:20px; color:white; }
+    .container{ width:100%; max-width:1100px; background: rgba(255,255,255,0.08); backdrop-filter: blur(10px); border-radius:20px; padding:30px; box-shadow:0 10px 30px rgba(0,0,0,0.3); }
+    h1{ text-align:center; margin-bottom:30px; font-size:2rem; color:#ffffff; }
+    .cards{ display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:20px; margin-bottom:30px; }
+    .card{ background:white; color:#1e293b; border-radius:15px; padding:20px; text-align:center; box-shadow:0 4px 15px rgba(0,0,0,0.15); transition:0.3s; }
+    .card:hover{ transform:translateY(-5px); }
+    .card h2{ font-size:1.1rem; margin-bottom:10px; color:#0f172a; }
+    .valor{ font-size:2rem; font-weight:bold; color:#16a34a; }
+    .status{ margin-top:10px; padding:10px; border-radius:10px; color:white; font-weight:bold; }
+    .status.grande{ font-size:1.4rem; padding:18px; margin-top:0; }
+    .seco{ background:#dc2626; }
+    .umido{ background:#16a34a; }
+    .botoes{ display:flex; justify-content:center; gap:20px; margin:30px 0; flex-wrap:wrap; }
+    button{ border:none; padding:15px 30px; border-radius:10px; font-size:1rem; cursor:pointer; transition:0.3s; color:white; font-weight:bold; }
+    .ligar{ background:#16a34a; }
+    .ligar:hover{ background:#15803d; }
+    .ligar:disabled{ background:#4a7c59; cursor:not-allowed; opacity:0.6; }
+    .desligar{ background:#dc2626; }
+    .desligar:hover{ background:#b91c1c; }
+    .desligar:disabled{ background:#7c4a4a; cursor:not-allowed; opacity:0.6; }
+    .grafico-container{ background:white; padding:20px; border-radius:20px; }
+    canvas{ width:100% !important; height:400px !important; }
+    .erro-msg{ display:none; background:#dc2626; color:white; text-align:center; padding:12px 20px; border-radius:10px; margin-bottom:20px; font-weight:bold; }
+    .sucesso-msg{ display:none; background:#16a34a; color:white; text-align:center; padding:12px 20px; border-radius:10px; margin-bottom:20px; font-weight:bold; }
+    .status-bomba{ text-align:center; margin-bottom:10px; font-size:1.1rem; font-weight:bold; }
+    @media(max-width:600px){ h1{ font-size:1.5rem; } .valor{ font-size:1.5rem; } canvas{ height:300px !important; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🌱 Sistema de Irrigação Inteligente</h1>
+
+    <div class="erro-msg" id="erroMsg">⚠️ Erro ao conectar com a API. Verifique a conexão com o Google Sheets.</div>
+    <div class="sucesso-msg" id="sucessoMsg"></div>
+
+    <div class="cards">
+      <div class="card">
+        <h2>Umidade do Solo</h2>
+        <div class="status grande seco" id="statusSolo">AGUARDANDO...</div>
+      </div>
+      <div class="card">
+        <h2>Temperatura</h2>
+        <div class="valor" id="temperatura">--</div>
+      </div>
+      <div class="card">
+        <h2>Umidade do Ar</h2>
+        <div class="valor" id="umidadeAr">--</div>
+      </div>
+      <div class="card">
+        <h2>Luz</h2>
+        <div class="valor" id="luz">--</div>
+      </div>
+    </div>
+
+    <div class="status-bomba" id="statusBomba">💧 Bomba: <span id="statusBombaTexto">DESLIGADA</span></div>
+
+    <div class="botoes">
+      <button class="ligar" id="btnLigar" onclick="comandarBomba('ligar')">💧 Ligar Bomba</button>
+      <button class="desligar" id="btnDesligar" onclick="comandarBomba('desligar')">⛔ Desligar Bomba</button>
+    </div>
+
+    <div class="grafico-container">
+      <canvas id="graficoSensores"></canvas>
+    </div>
+  </div>
+
+  <script>
+    let labels = [];
+    let dadosTemperatura = [];
+    let dadosUmidadeAr = [];
+    let comandoAtual = "desligar";
+
+    const ctx = document.getElementById('graficoSensores');
+    const grafico = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [
+          {
+            label: 'Temperatura (°C)',
+            data: dadosTemperatura,
+            borderColor: '#dc2626',
+            backgroundColor: 'rgba(220,38,38,0.15)',
+            fill: false,
+            tension: 0.4,
+            borderWidth: 3,
+            pointBackgroundColor: '#dc2626'
+          },
+          {
+            label: 'Umidade do Ar (%)',
+            data: dadosUmidadeAr,
+            borderColor: '#2563eb',
+            backgroundColor: 'rgba(37,99,235,0.15)',
+            fill: false,
+            tension: 0.4,
+            borderWidth: 3,
+            pointBackgroundColor: '#2563eb'
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { labels: { color: '#000' } } },
+        scales: { y: { beginAtZero: true, max: 100 } }
+      }
+    });
+
+    // Troque pelo link do SEU Apps Script (mesmo link que vai no Arduino)
+    const API_URL = "https://script.google.com/macros/s/AKfycbyzLhhl0Pr17lN9K12CuVVfdEVrCKXhNto0ErGSm6ZBoRTp1GKJzCKpI0rzZuweteIX/exec";
+
+    function atualizarStatusSolo(solo){
+      const status = document.getElementById("statusSolo");
+      if(solo === "seco"){
+        status.innerText = "SOLO SECO";
+        status.classList.remove("umido");
+        status.classList.add("seco");
+      } else if(solo === "umido"){
+        status.innerText = "SOLO ÚMIDO";
+        status.classList.remove("seco");
+        status.classList.add("umido");
+      } else {
+        status.innerText = "AGUARDANDO...";
+      }
+    }
+
+    function atualizarBotoes(){
+      const btnLigar = document.getElementById("btnLigar");
+      const btnDesligar = document.getElementById("btnDesligar");
+      const statusTexto = document.getElementById("statusBombaTexto");
+
+      if(comandoAtual === "ligar"){
+        btnLigar.disabled = true;
+        btnDesligar.disabled = false;
+        statusTexto.innerText = "LIGADA 💧";
+        statusTexto.style.color = "#16a34a";
+      } else {
+        btnLigar.disabled = false;
+        btnDesligar.disabled = true;
+        statusTexto.innerText = "DESLIGADA ⛔";
+        statusTexto.style.color = "#dc2626";
+      }
+    }
+
+    async function comandarBomba(acao){
+      const erroMsg = document.getElementById("erroMsg");
+      const sucessoMsg = document.getElementById("sucessoMsg");
+
+      try {
+        const resposta = await fetch(API_URL + "?bomba=" + acao);
+        const dados = await resposta.json();
+
+        if(dados.status === "ok"){
+          comandoAtual = acao;
+          atualizarBotoes();
+          erroMsg.style.display = "none";
+          sucessoMsg.innerText = acao === "ligar" ? "✅ Bomba ligada com sucesso!" : "⛔ Bomba desligada com sucesso!";
+          sucessoMsg.style.display = "block";
+          setTimeout(() => { sucessoMsg.style.display = "none"; }, 3000);
+        }
+      } catch(erro) {
+        console.error("Erro ao enviar comando:", erro);
+        erroMsg.innerText = "⚠️ Erro ao enviar comando para a bomba.";
+        erroMsg.style.display = "block";
+      }
+    }
+
+    async function buscarDados(){
+      const erroMsg = document.getElementById("erroMsg");
+      try {
+        const resposta = await fetch(API_URL);
+        const dados = await resposta.json();
+
+        document.getElementById("temperatura").innerText = dados.temperatura + "°C";
+        document.getElementById("umidadeAr").innerText = dados.umidadeAr + "%";
+        document.getElementById("luz").innerText = dados.luz + " lx";
+        atualizarStatusSolo(dados.solo);
+
+        comandoAtual = dados.bomba || "desligar";
+        atualizarBotoes();
+
+        erroMsg.style.display = "none";
+
+        const agora = new Date();
+        const horario = agora.getHours().toString().padStart(2,'0') + ":" +
+                        agora.getMinutes().toString().padStart(2,'0') + ":" +
+                        agora.getSeconds().toString().padStart(2,'0');
+
+        labels.push(horario);
+        dadosTemperatura.push(dados.temperatura);
+        dadosUmidadeAr.push(dados.umidadeAr);
+        if(labels.length > 10){ labels.shift(); dadosTemperatura.shift(); dadosUmidadeAr.shift(); }
+        grafico.update();
+
+      } catch(erro) {
+        console.error("Erro ao buscar dados:", erro);
+        erroMsg.innerText = "⚠️ Erro ao conectar com a API. Verifique a conexão com o Google Sheets.";
+        erroMsg.style.display = "block";
+      }
+    }
+
+    atualizarBotoes();
+    setInterval(buscarDados, 10000);
+    buscarDados();
+  </script>
+</body>
+</html>
