@@ -27,6 +27,9 @@
     .desligar{ background:#dc2626; }
     .desligar:hover{ background:#b91c1c; }
     .desligar:disabled{ background:#7c4a4a; cursor:not-allowed; opacity:0.6; }
+    .automatico{ background:#2563eb; }
+    .automatico:hover{ background:#1d4ed8; }
+    .automatico:disabled{ background:#3b4f7c; cursor:not-allowed; opacity:0.6; }
     .grafico-container{ background:white; padding:20px; border-radius:20px; }
     canvas{ width:100% !important; height:400px !important; }
     .erro-msg{ display:none; background:#dc2626; color:white; text-align:center; padding:12px 20px; border-radius:10px; margin-bottom:20px; font-weight:bold; }
@@ -66,6 +69,7 @@
     <div class="botoes">
       <button class="ligar" id="btnLigar" onclick="comandarBomba('ligar')">💧 Ligar Bomba</button>
       <button class="desligar" id="btnDesligar" onclick="comandarBomba('desligar')">⛔ Desligar Bomba</button>
+      <button class="automatico" id="btnAuto" onclick="comandarBomba('automatico')">🤖 Modo Automático</button>
     </div>
 
     <div class="grafico-container">
@@ -77,7 +81,8 @@
     let labels = [];
     let dadosTemperatura = [];
     let dadosUmidadeAr = [];
-    let comandoAtual = "desligar";
+    let comandoAtual = "automatico";
+    let ultimoSolo = "seco";
 
     const ctx = document.getElementById('graficoSensores');
     const grafico = new Chart(ctx, {
@@ -135,19 +140,32 @@
     function atualizarBotoes(){
       const btnLigar = document.getElementById("btnLigar");
       const btnDesligar = document.getElementById("btnDesligar");
+      const btnAuto = document.getElementById("btnAuto");
+
+      btnLigar.disabled = (comandoAtual === "ligar");
+      btnDesligar.disabled = (comandoAtual === "desligar");
+      btnAuto.disabled = (comandoAtual === "automatico");
+
+      atualizarStatusBomba();
+    }
+
+    function atualizarStatusBomba(){
       const statusTexto = document.getElementById("statusBombaTexto");
+      let ligada;
 
       if(comandoAtual === "ligar"){
-        btnLigar.disabled = true;
-        btnDesligar.disabled = false;
-        statusTexto.innerText = "LIGADA 💧";
-        statusTexto.style.color = "#16a34a";
+        ligada = true;
+        statusTexto.innerText = "LIGADA (manual) 💧";
+      } else if(comandoAtual === "desligar"){
+        ligada = false;
+        statusTexto.innerText = "DESLIGADA (manual) ⛔";
       } else {
-        btnLigar.disabled = false;
-        btnDesligar.disabled = true;
-        statusTexto.innerText = "DESLIGADA ⛔";
-        statusTexto.style.color = "#dc2626";
+        // modo automatico: o estado real depende da umidade do solo
+        ligada = (ultimoSolo === "seco");
+        statusTexto.innerText = ligada ? "LIGADA (automático) 💧🤖" : "DESLIGADA (automático) ⛔🤖";
       }
+
+      statusTexto.style.color = ligada ? "#16a34a" : "#dc2626";
     }
 
     async function comandarBomba(acao){
@@ -183,8 +201,9 @@
         document.getElementById("umidadeAr").innerText = dados.umidadeAr + "%";
         document.getElementById("luz").innerText = dados.luz + " lx";
         atualizarStatusSolo(dados.solo);
+        ultimoSolo = dados.solo;
 
-        comandoAtual = dados.bomba || "desligar";
+        comandoAtual = dados.bomba || "automatico";
         atualizarBotoes();
 
         erroMsg.style.display = "none";
